@@ -1,0 +1,267 @@
+/*
+Название: Внутриигровой магазин (One-file React)
+Описание: Одностраничное приложение на React + Tailwind для покупки товаров за выдуманную внутриигровую валюту.
+Функции:
+ - Просмотр каталога товаров с изображениями и ценами в игровой валюте.
+ - Пополнение баланса (симуляция) и трата валюты при покупке.
+ - Корзина, оформление покупки, история покупок.
+ - Сохранение баланса, корзины и истории в localStorage.
+
+Как запустить локально:
+1) Создайте проект Vite (React + Tailwind) или используйте Create React App.
+   Пример с Vite:
+     npm create vite@latest myshop -- --template react
+     cd myshop
+     npm install
+2) Установите Tailwind (если хотите тот же стиль), либо используйте встроенные стили.
+   Быстрая настройка Tailwind: https://tailwindcss.com/docs/guides/vite
+3) Скопируйте этот файл как src/App.jsx (или замените содержимое) и запустите:
+     npm run dev
+
+Деплой (быстро):
+ - GitHub Pages: собрать и опубликовать папку build
+ - Netlify / Vercel: все автоматические — просто подключите репозиторий
+
+Лицензия: код можно использовать и модифицировать свободно.
+*/
+
+import React, { useEffect, useMemo, useState } from "react";
+
+const SAMPLE_ITEMS = [
+  { id: "sword", title: "Легендарный меч", price: 1200, desc: "+20 к атаке", img: "https://picsum.photos/seed/sword/400/300" },
+  { id: "skin_dragon", title: "Скин Дракон", price: 800, desc: "Уникальный визуальный скин", img: "https://picsum.photos/seed/skin1/400/300" },
+  { id: "potion_pack", title: "Набор зелий", price: 250, desc: "3x лечебных зелья", img: "https://picsum.photos/seed/potion/400/300" },
+  { id: "mount_phoenix", title: "Полетный феникс", price: 2000, desc: "Перемещение по миру со стилем", img: "https://picsum.photos/seed/mount/400/300" },
+  { id: "bundle_beginner", title: "Пак новичка", price: 450, desc: "Начальные ресурсы и бонусы", img: "https://picsum.photos/seed/bundle/400/300" }
+];
+
+const STORAGE_KEYS = {
+  BALANCE: "ig_shop_balance",
+  CART: "ig_shop_cart",
+  HISTORY: "ig_shop_history"
+};
+
+export default function App() {
+  const [items] = useState(SAMPLE_ITEMS);
+  const [balance, setBalance] = useState(() => {
+    const raw = localStorage.getItem(STORAGE_KEYS.BALANCE);
+    return raw ? Number(raw) : 1000; // стартовый баланс
+  });
+  const [cart, setCart] = useState(() => {
+    const raw = localStorage.getItem(STORAGE_KEYS.CART);
+    return raw ? JSON.parse(raw) : {};
+  });
+  const [history, setHistory] = useState(() => {
+    const raw = localStorage.getItem(STORAGE_KEYS.HISTORY);
+    return raw ? JSON.parse(raw) : [];
+  });
+  const [message, setMessage] = useState(null);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.BALANCE, String(balance));
+  }, [balance]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history));
+  }, [history]);
+
+  const cartItems = useMemo(() => {
+    return Object.entries(cart).map(([id, qty]) => {
+      const item = items.find((i) => i.id === id);
+      return { ...item, qty };
+    });
+  }, [cart, items]);
+
+  const cartTotal = useMemo(() => {
+    return cartItems.reduce((s, it) => s + it.price * it.qty, 0);
+  }, [cartItems]);
+
+  function addToCart(id) {
+    setCart((c) => ({ ...c, [id]: (c[id] || 0) + 1 }));
+    flash("Добавлено в корзину");
+  }
+
+  function removeFromCart(id) {
+    setCart((c) => {
+      const nc = { ...c };
+      delete nc[id];
+      return nc;
+    });
+  }
+
+  function changeQty(id, delta) {
+    setCart((c) => {
+      const current = c[id] || 0;
+      const next = Math.max(0, current + delta);
+      const nc = { ...c };
+      if (next === 0) delete nc[id];
+      else nc[id] = next;
+      return nc;
+    });
+  }
+
+  function checkout() {
+    if (cartTotal === 0) {
+      flash("Корзина пуста");
+      return;
+    }
+    if (balance < cartTotal) {
+      flash("Недостаточно игровой валюты. Пополните баланс.");
+      return;
+    }
+    const purchase = {
+      id: "tx_" + Date.now(),
+      date: new Date().toISOString(),
+      items: cartItems,
+      total: cartTotal
+    };
+    setBalance((b) => b - cartTotal);
+    setHistory((h) => [purchase, ...h]);
+    setCart({});
+    flash("Покупка выполнена успешно!");
+  }
+
+  function topUp(amount) {
+    if (amount <= 0) return;
+    setBalance((b) => b + amount);
+    flash(`Баланс пополнен на ${amount} монет`);
+  }
+
+  function flash(text) {
+    setMessage(text);
+    setTimeout(() => setMessage(null), 3000);
+  }
+
+  function resetAll() {
+    if (!confirm("Сбросить баланс, корзину и историю?")) return;
+    setBalance(1000);
+    setCart({});
+    setHistory([]);
+    flash("Сброшено");
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 p-6">
+      <div className="max-w-6xl mx-auto">
+        <header className="flex items-center justify-between mb-6">
+          <h1 className="text-3xl font-bold">Внутриигровой магазин</h1>
+          <div className="text-right">
+            <div className="text-sm text-gray-600">Баланс (имя валюты: <b>G</b>)</div>
+            <div className="text-xl font-semibold">{balance.toLocaleString()} G</div>
+          </div>
+        </header>
+
+        <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <section className="lg:col-span-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {items.map((it) => (
+                <div key={it.id} className="bg-white rounded-xl shadow p-4 flex flex-col">
+                  <img src={it.img} alt={it.title} className="w-full h-40 object-cover rounded" />
+                  <div className="mt-3 flex-1">
+                    <h3 className="font-semibold text-lg">{it.title}</h3>
+                    <p className="text-sm text-gray-600">{it.desc}</p>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between">
+                    <div className="font-bold">{it.price} G</div>
+                    <div className="flex gap-2">
+                      <button onClick={() => addToCart(it.id)} className="px-3 py-1 rounded bg-indigo-600 text-white hover:bg-indigo-500">В корзину</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <aside className="bg-white rounded-xl shadow p-4">
+            <h2 className="font-semibold text-lg mb-3">Корзина</h2>
+            <div className="space-y-3">
+              {cartItems.length === 0 && <div className="text-sm text-gray-500">Пусто</div>}
+              {cartItems.map((ci) => (
+                <div key={ci.id} className="flex items-center justify-between">
+                  <div>
+                    <div className="font-medium">{ci.title} × {ci.qty}</div>
+                    <div className="text-sm text-gray-500">{ci.price} G каждое</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => changeQty(ci.id, -1)} className="px-2 py-1 rounded border">−</button>
+                    <button onClick={() => changeQty(ci.id, +1)} className="px-2 py-1 rounded border">+</button>
+                    <button onClick={() => removeFromCart(ci.id)} className="px-2 py-1 rounded border text-red-600">✕</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 border-t pt-3">
+              <div className="flex justify-between text-sm text-gray-600">
+                <div>Итого:</div>
+                <div className="font-semibold">{cartTotal} G</div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button onClick={checkout} className="py-2 rounded bg-green-600 text-white">Купить</button>
+                <button onClick={() => setCart({})} className="py-2 rounded border">Очистить</button>
+              </div>
+
+              <div className="mt-4">
+                <TopUpForm onTopUp={topUp} />
+              </div>
+
+              <div className="mt-3 text-xs text-gray-500">(Это тестовый магазин: реальные деньги не используются.)</div>
+            </div>
+
+            <div className="mt-4">
+              <button onClick={resetAll} className="text-sm text-red-600">Сбросить всё</button>
+            </div>
+          </aside>
+        </main>
+
+        <section className="mt-8 bg-white p-4 rounded-xl shadow">
+          <h2 className="font-semibold text-lg">История покупок</h2>
+          {history.length === 0 && <div className="text-sm text-gray-500">Пока пусто</div>}
+          <div className="mt-3 space-y-3">
+            {history.map((tx) => (
+              <div key={tx.id} className="border rounded p-3">
+                <div className="flex justify-between text-sm text-gray-600">
+                  <div>Транзакция: <b>{tx.id}</b></div>
+                  <div>{new Date(tx.date).toLocaleString()}</div>
+                </div>
+                <div className="mt-2 text-sm">
+                  <div className="font-medium">Итого: {tx.total} G</div>
+                  <ul className="text-sm list-disc ml-5 mt-1">
+                    {tx.items.map((it) => (
+                      <li key={it.id}>{it.title} × {it.qty} ({it.price} G)</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {message && (
+          <div className="fixed left-1/2 -translate-x-1/2 bottom-6 bg-black text-white px-4 py-2 rounded shadow">{message}</div>
+        )}
+
+        <footer className="mt-8 text-center text-sm text-gray-500">Пример магазина — валюта выдуманная. Код можно свободно изменять.</footer>
+      </div>
+    </div>
+  );
+}
+
+function TopUpForm({ onTopUp }) {
+  const [amount, setAmount] = useState(500);
+  return (
+    <div>
+      <label className="text-sm text-gray-600">Пополнить баланс (симуляция)</label>
+      <div className="mt-2 flex gap-2">
+        <input type="number" value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="w-full px-3 py-2 border rounded" />
+        <button onClick={() => onTopUp(Number(amount))} className="px-3 py-2 rounded bg-indigo-600 text-white">Пополнить</button>
+      </div>
+      <div className="mt-2 text-xs text-gray-500">Транзакции фейковые — баланс хранится в localStorage.</div>
+    </div>
+  );
+}
